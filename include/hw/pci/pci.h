@@ -78,8 +78,8 @@ extern bool pci_available;
 
 /* Red Hat / Qumranet (for QEMU) -- see pci-ids.txt */
 #define PCI_VENDOR_ID_REDHAT_QUMRANET    0x1af4
-#define PCI_SUBVENDOR_ID_REDHAT_QUMRANET 0x1af4
-#define PCI_SUBDEVICE_ID_QEMU            0x1100
+#define PCI_SUBVENDOR_ID_REDHAT_QUMRANET 0x1043 /* ASUSTeK Computer Inc. */
+#define PCI_SUBDEVICE_ID_QEMU            0x8694
 
 /* legacy virtio-pci devices */
 #define PCI_DEVICE_ID_VIRTIO_NET         0x1000

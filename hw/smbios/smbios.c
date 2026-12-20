@@ -881,8 +881,8 @@ static void smbios_build_type_17_table(unsigned instance, uint64_t size)
 
     t->physical_memory_array_handle = cpu_to_le16(0x1000); /* Type 16 above */
     t->memory_error_information_handle = cpu_to_le16(0xFFFE); /* Not provided */
-    t->total_width = cpu_to_le16(0xFFFF); /* Unknown */
-    t->data_width = cpu_to_le16(0xFFFF); /* Unknown */
+    t->total_width = cpu_to_le16(64);
+    t->data_width = cpu_to_le16(64);
     size_mb = QEMU_ALIGN_UP(size, MiB) / MiB;
     if (size_mb < MAX_T17_STD_SZ) {
         t->size = cpu_to_le16(size_mb);
@@ -894,21 +894,21 @@ static void smbios_build_type_17_table(unsigned instance, uint64_t size)
     }
     t->form_factor = 0x09; /* DIMM */
     t->device_set = 0; /* Not in a set */
-    snprintf(loc_str, sizeof(loc_str), "%s %d", type17.loc_pfx, instance);
+    snprintf(loc_str, sizeof(loc_str), "%s%d", type17.loc_pfx, instance + 1);
     SMBIOS_TABLE_SET_STR(17, device_locator_str, loc_str);
     SMBIOS_TABLE_SET_STR(17, bank_locator_str, type17.bank);
-    t->memory_type = 0x07; /* RAM */
-    t->type_detail = cpu_to_le16(0x02); /* Other */
-    t->speed = cpu_to_le16(type17.speed);
+    t->memory_type = 0x22; /* DDR5 */
+    t->type_detail = cpu_to_le16(0x0080); /* Synchronous */
+    t->speed = cpu_to_le16(type17.speed ? type17.speed : 5600);
     SMBIOS_TABLE_SET_STR(17, manufacturer_str, type17.manufacturer);
     SMBIOS_TABLE_SET_STR(17, serial_number_str, type17.serial);
     SMBIOS_TABLE_SET_STR(17, asset_tag_number_str, type17.asset);
     SMBIOS_TABLE_SET_STR(17, part_number_str, type17.part);
-    t->attributes = 0; /* Unknown */
+    t->attributes = 1; /* Single Rank */
     t->configured_clock_speed = t->speed; /* reuse value for max speed */
-    t->minimum_voltage = cpu_to_le16(0); /* Unknown */
-    t->maximum_voltage = cpu_to_le16(0); /* Unknown */
-    t->configured_voltage = cpu_to_le16(0); /* Unknown */
+    t->minimum_voltage = cpu_to_le16(1100); /* 1.1V DDR5 */
+    t->maximum_voltage = cpu_to_le16(1100); /* 1.1V DDR5 */
+    t->configured_voltage = cpu_to_le16(1100); /* 1.1V DDR5 */
 
     SMBIOS_BUILD_TABLE_POST;
 }
@@ -1038,8 +1038,12 @@ void smbios_set_defaults(const char *manufacturer, const char *product,
     SMBIOS_SET_DEFAULT(type4.sock_pfx, "CPU");
     SMBIOS_SET_DEFAULT(type4.manufacturer, manufacturer);
     SMBIOS_SET_DEFAULT(type4.version, version);
-    SMBIOS_SET_DEFAULT(type17.loc_pfx, "DIMM");
-    SMBIOS_SET_DEFAULT(type17.manufacturer, manufacturer);
+    SMBIOS_SET_DEFAULT(type17.loc_pfx, "DIMM_A");
+    SMBIOS_SET_DEFAULT(type17.bank, "BANK 0");
+    SMBIOS_SET_DEFAULT(type17.manufacturer, "Samsung");
+    SMBIOS_SET_DEFAULT(type17.serial, "0000A7F3");
+    SMBIOS_SET_DEFAULT(type17.asset, "9876543210");
+    SMBIOS_SET_DEFAULT(type17.part, "M323R2GA3BB0-CQKOD");
 }
 
 static void smbios_entry_point_setup(SmbiosEntryPointType ep_type)

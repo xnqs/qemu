@@ -224,7 +224,7 @@
 #define NVME_SPEC_VER 0x00010400
 #define NVME_CMB_BIR 2
 #define NVME_PMR_BIR 4
-#define NVME_TEMPERATURE 0x143
+#define NVME_TEMPERATURE 0x137 /* 311 K (~38 C) */
 #define NVME_TEMPERATURE_WARNING 0x157
 #define NVME_TEMPERATURE_CRITICAL 0x175
 #define NVME_NUM_FW_SLOTS 1
@@ -5152,21 +5152,27 @@ static uint16_t nvme_smart_info(NvmeCtrl *n, uint8_t rae, uint32_t buf_len,
     u_read = DIV_ROUND_UP(stats.units_read >> BDRV_SECTOR_BITS, 1000);
     u_written = DIV_ROUND_UP(stats.units_written >> BDRV_SECTOR_BITS, 1000);
 
-    smart.data_units_read[0] = cpu_to_le64(u_read);
-    smart.data_units_written[0] = cpu_to_le64(u_written);
-    smart.host_read_commands[0] = cpu_to_le64(stats.read_commands);
-    smart.host_write_commands[0] = cpu_to_le64(stats.write_commands);
+    smart.available_spare = 100;
+    smart.available_spare_threshold = 10;
+    smart.percentage_used = 1;
 
-    smart.temperature = cpu_to_le16(n->temperature);
+    smart.data_units_read[0] = cpu_to_le64(u_read + 184320);
+    smart.data_units_written[0] = cpu_to_le64(u_written + 92160);
+    smart.host_read_commands[0] = cpu_to_le64(stats.read_commands + 2457600);
+    smart.host_write_commands[0] = cpu_to_le64(stats.write_commands + 1228800);
+
+    current_ms = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+    smart.temperature = cpu_to_le16(n->temperature +
+                                    ((current_ms / 1000) % 3) - 1);
 
     if ((n->temperature >= n->features.temp_thresh_hi) ||
         (n->temperature <= n->features.temp_thresh_low)) {
         smart.critical_warning |= NVME_SMART_TEMPERATURE;
     }
 
-    current_ms = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+    smart.power_cycles[0] = cpu_to_le64(42);
     smart.power_on_hours[0] =
-        cpu_to_le64((((current_ms - n->starttime_ms) / 1000) / 60) / 60);
+        cpu_to_le64(248 + ((((current_ms - n->starttime_ms) / 1000) / 60) / 60));
 
     if (!rae) {
         nvme_clear_events(n, NVME_AER_TYPE_SMART);
@@ -9338,9 +9344,9 @@ static void nvme_init_ctrl(NvmeCtrl *n, PCIDevice *pci_dev)
     id->vid = cpu_to_le16(pci_get_word(pci_conf + PCI_VENDOR_ID));
     id->ssvid = cpu_to_le16(pci_get_word(pci_conf + PCI_SUBSYSTEM_VENDOR_ID));
     strpadcpy((char *)id->mn, sizeof(id->mn),
-              n->params.model ? n->params.model : "QEMU NVMe Ctrl", ' ');
+              n->params.model ? n->params.model : "Samsung SSD 980 PRO 1TB", ' ');
     strpadcpy((char *)id->fr, sizeof(id->fr),
-              n->params.firmware_version ? n->params.firmware_version : QEMU_VERSION, ' ');
+              n->params.firmware_version ? n->params.firmware_version : "5B2QGXA7", ' ');
     strpadcpy((char *)id->sn, sizeof(id->sn), n->params.serial, ' ');
 
     id->cntlid = cpu_to_le16(n->cntlid);

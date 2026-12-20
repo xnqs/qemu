@@ -8982,6 +8982,26 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
         }
         break;
     }
+    case 0x15:
+    case 0x16: {
+        /*
+         * Intel Time Stamp Counter / Core Crystal Clock (0x15) and
+         * Processor Frequency Information (0x16) leaves.
+         */
+        *eax = 0;
+        *ebx = 0;
+        *ecx = 0;
+        *edx = 0;
+        if (accel_uses_host_cpuid() && IS_INTEL_CPU(env)) {
+            uint32_t host_level;
+
+            host_cpuid(0, 0, &host_level, NULL, NULL, NULL);
+            if (index <= host_level) {
+                host_cpuid(index, 0, eax, ebx, ecx, edx);
+            }
+        }
+        break;
+    }
     case 0x1C: /* Last Branch Records Information Leaf */
         *eax = 0;
         *ebx = 0;
@@ -9926,6 +9946,18 @@ void x86_cpu_expand_features(X86CPU *cpu, Error **errp)
     /* SGX requires CPUID[0x12] for EPC enumeration */
     if (env->features[FEAT_7_0_EBX] & CPUID_7_0_EBX_SGX) {
         x86_cpu_adjust_level(cpu, &env->cpuid_min_level, 0x12);
+    }
+
+    /* Pass through Intel TSC/Crystal Clock (0x15) and Frequency (0x16) leaves */
+    if (accel_uses_host_cpuid() && IS_INTEL_CPU(env)) {
+        uint32_t host_level;
+
+        host_cpuid(0, 0, &host_level, NULL, NULL, NULL);
+        if (host_level >= 0x16) {
+            x86_cpu_adjust_level(cpu, &env->cpuid_min_level, 0x16);
+        } else if (host_level >= 0x15) {
+            x86_cpu_adjust_level(cpu, &env->cpuid_min_level, 0x15);
+        }
     }
 
     /* Set cpuid_*level* based on cpuid_min_*level, if not explicitly set */

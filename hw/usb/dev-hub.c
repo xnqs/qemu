@@ -104,8 +104,8 @@ enum {
 };
 
 static const USBDescStrings desc_strings = {
-    [STR_MANUFACTURER] = "QEMU",
-    [STR_PRODUCT]      = "QEMU USB Hub",
+    [STR_MANUFACTURER] = "NEC Corp.",
+    [STR_PRODUCT]      = "USB 2.0 Hub",
     [STR_SERIALNUMBER] = "314159",
 };
 

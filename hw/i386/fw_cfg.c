@@ -71,13 +71,13 @@ void fw_cfg_build_smbios(PCMachineState *pcms, FWCfgState *fw_cfg,
     unsigned i, array_count;
     MachineState *ms = MACHINE(pcms);
     PCMachineClass *pcmc = PC_MACHINE_GET_CLASS(pcms);
-    MachineClass *mc = MACHINE_GET_CLASS(pcms);
     X86CPU *cpu = X86_CPU(ms->possible_cpus->cpus[0].cpu);
     int nr_e820;
 
     if (pcmc->smbios_defaults) {
-        /* These values are guest ABI, do not change */
-        smbios_set_defaults("QEMU", mc->desc, mc->name);
+        smbios_set_defaults("ASUSTeK COMPUTER INC.",
+                            "ROG STRIX Z790-E GAMING WIFI",
+                            "Rev 1.xx");
     }
 
     /* tell smbios about cpuid version and features */

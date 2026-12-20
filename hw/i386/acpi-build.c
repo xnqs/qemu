@@ -1188,13 +1188,6 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
     aml_append(scope, aml_name_decl("_S5", pkg));
     aml_append(dsdt, scope);
 
-    /* create fw_cfg node, unconditionally */
-    {
-        scope = aml_scope("\\_SB.PCI0");
-        fw_cfg_add_acpi_dsdt(scope, x86ms->fw_cfg);
-        aml_append(dsdt, scope);
-    }
-
     sb_scope = aml_scope("\\_SB");
     {
         Object *pci_host = acpi_get_i386_pci_host();
@@ -1719,32 +1712,6 @@ build_dmar_q35(GArray *table_data, BIOSLinker *linker, const char *oem_id,
 }
 
 /*
- * Windows ACPI Emulated Devices Table
- * (Version 1.0 - April 6, 2009)
- * Spec: http://download.microsoft.com/download/7/E/7/7E7662CF-CBEA-470B-A97E-CE7CE0D98DC2/WAET.docx
- *
- * Helpful to speedup Windows guests and ignored by others.
- */
-static void
-build_waet(GArray *table_data, BIOSLinker *linker, const char *oem_id,
-           const char *oem_table_id)
-{
-    AcpiTable table = { .sig = "WAET", .rev = 1, .oem_id = oem_id,
-                        .oem_table_id = oem_table_id };
-
-    acpi_table_begin(&table, table_data);
-    /*
-     * Set "ACPI PM timer good" flag.
-     *
-     * Tells Windows guests that our ACPI PM timer is reliable in the
-     * sense that guest can read it only once to obtain a reliable value.
-     * Which avoids costly VMExits caused by guest re-reading it unnecessarily.
-     */
-    build_append_int_noprefix(table_data, 1 << 1 /* ACPI PM timer good */, 4);
-    acpi_table_end(linker, &table);
-}
-
-/*
  *   IVRS table as specified in AMD IOMMU Specification v2.62, Section 5.2
  *   accessible here http://support.amd.com/TechDocs/48882_IOMMU.pdf
  */
@@ -2199,9 +2166,6 @@ void acpi_build(AcpiBuildTables *tables, MachineState *machine)
         cxl_build_cedt(table_offsets, tables_blob, tables->linker,
                        x86ms->oem_id, x86ms->oem_table_id, &pcms->cxl_devices_state);
     }
-
-    acpi_add_table(table_offsets, tables_blob);
-    build_waet(tables_blob, tables->linker, x86ms->oem_id, x86ms->oem_table_id);
 
     if (pcms->wdat_enabled == true) {
         g_assert(pm.tco_io_base);
