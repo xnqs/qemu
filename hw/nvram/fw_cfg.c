@@ -266,10 +266,28 @@ static inline uint32_t fw_cfg_max_entry(const FWCfgState *s)
     return FW_CFG_FILE_FIRST + fw_cfg_file_slots(s);
 }
 
+#define FW_CFG_LOCK_SELECTOR 0xFFFE
+
+static inline uint64_t fw_cfg_locked_read_val(unsigned size)
+{
+    return size >= 8 ? ~UINT64_C(0) : ((UINT64_C(1) << (size * 8)) - 1);
+}
+
 static int fw_cfg_select(FWCfgState *s, uint16_t key)
 {
     int arch, ret;
     FWCfgEntry *e;
+
+    if (s->locked) {
+        return 0;
+    }
+
+    if (key == FW_CFG_LOCK_SELECTOR) {
+        s->locked = true;
+        s->cur_entry = FW_CFG_INVALID;
+        s->cur_offset = 0;
+        return 0;
+    }
 
     s->cur_offset = 0;
     if ((key & FW_CFG_ENTRY_MASK) >= fw_cfg_max_entry(s)) {
@@ -293,10 +311,17 @@ static int fw_cfg_select(FWCfgState *s, uint16_t key)
 static uint64_t fw_cfg_data_read(void *opaque, hwaddr addr, unsigned size)
 {
     FWCfgState *s = opaque;
-    int arch = !!(s->cur_entry & FW_CFG_ARCH_LOCAL);
-    FWCfgEntry *e = (s->cur_entry == FW_CFG_INVALID) ? NULL :
-                    &s->entries[arch][s->cur_entry & FW_CFG_ENTRY_MASK];
+    int arch;
+    FWCfgEntry *e;
     uint64_t value = 0;
+
+    if (s->locked) {
+        return fw_cfg_locked_read_val(size);
+    }
+
+    arch = !!(s->cur_entry & FW_CFG_ARCH_LOCAL);
+    e = (s->cur_entry == FW_CFG_INVALID) ? NULL :
+        &s->entries[arch][s->cur_entry & FW_CFG_ENTRY_MASK];
 
     assert(size > 0 && size <= sizeof(value));
     if (s->cur_entry != FW_CFG_INVALID && e->data && s->cur_offset < e->len) {
@@ -441,6 +466,12 @@ static void fw_cfg_dma_transfer(FWCfgState *s)
 static uint64_t fw_cfg_dma_mem_read(void *opaque, hwaddr addr,
                                     unsigned size)
 {
+    FWCfgState *s = opaque;
+
+    if (s->locked) {
+        return fw_cfg_locked_read_val(size);
+    }
+
     /* Return a signature value (and handle various read sizes) */
     return extract64(FW_CFG_DMA_SIGNATURE, (8 - addr - size) * 8, size * 8);
 }
@@ -449,6 +480,10 @@ static void fw_cfg_dma_mem_write(void *opaque, hwaddr addr,
                                  uint64_t value, unsigned size)
 {
     FWCfgState *s = opaque;
+
+    if (s->locked) {
+        return;
+    }
 
     if (size == 4) {
         if (addr == 0) {
@@ -482,6 +517,12 @@ static bool fw_cfg_data_mem_valid(void *opaque, hwaddr addr,
 
 static uint64_t fw_cfg_ctl_mem_read(void *opaque, hwaddr addr, unsigned size)
 {
+    FWCfgState *s = opaque;
+
+    if (s->locked) {
+        return fw_cfg_locked_read_val(size);
+    }
+
     return 0;
 }
 
@@ -556,6 +597,7 @@ static void fw_cfg_reset(DeviceState *d)
 {
     FWCfgState *s = FW_CFG(d);
 
+    s->locked = false;
     /* we never register a read callback for FW_CFG_SIGNATURE */
     fw_cfg_select(s, FW_CFG_SIGNATURE);
 }

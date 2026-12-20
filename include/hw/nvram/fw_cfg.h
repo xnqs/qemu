@@ -68,6 +68,7 @@ struct FWCfgState {
     Notifier machine_ready;
 
     bool dma_enabled;
+    bool locked;
     dma_addr_t dma_addr;
     AddressSpace *dma_as;
     MemoryRegion dma_iomem;
