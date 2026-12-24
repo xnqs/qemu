@@ -1013,6 +1013,8 @@ static void ivshmem_common_class_init(ObjectClass *klass, const void *data)
     k->config_write = ivshmem_write_config;
     k->vendor_id = PCI_VENDOR_ID_IVSHMEM;
     k->device_id = PCI_DEVICE_ID_IVSHMEM;
+    k->subsystem_vendor_id = PCI_VENDOR_ID_IVSHMEM;
+    k->subsystem_id = 0x1100;
     k->class_id = PCI_CLASS_MEMORY_RAM;
     k->revision = 1;
     device_class_set_legacy_reset(dc, ivshmem_reset);
