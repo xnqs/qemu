@@ -194,6 +194,33 @@ static void pc_q35_init(MachineState *machine)
     pc_machine_init_sgx_epc(pcms);
     x86_cpus_init(x86ms, pcmc->default_cpu_version);
 
+    /*
+     * Q35 routes PCI INTx to GSI 16-23 in APIC mode; omit legacy PCI link
+     * overrides (IRQ 5/10/11) from MADT and keep only IRQ 9 (SCI, Active High).
+     */
+    x86ms->pci_irq_mask = (1 << 9);
+
+    /*
+     * Auto-select vendor-matched PCI and HPET defaults based on guest vCPU
+     * vendor so AMD and Intel topologies stay consistent.
+     */
+    if (first_cpu && IS_AMD_CPU(&X86_CPU(first_cpu)->env)) {
+        object_register_sugar_prop("pcie-root-port", "vendor-id", "0x1022", true);
+        object_register_sugar_prop("pcie-root-port", "device-id", "0x14b9", true);
+        object_register_sugar_prop("qemu-xhci", "vendor-id", "0x1022", true);
+        object_register_sugar_prop("qemu-xhci", "device-id", "0x161d", true);
+        object_register_sugar_prop("pcie-pci-bridge", "vendor-id", "0x1022", true);
+        object_register_sugar_prop("pcie-pci-bridge", "device-id", "0x14b8", true);
+        object_register_sugar_prop("pcie-upstream-port", "vendor-id", "0x1022", true);
+        object_register_sugar_prop("pcie-upstream-port", "device-id", "0x14ba", true);
+        object_register_sugar_prop("pcie-downstream-port", "vendor-id", "0x1022", true);
+        object_register_sugar_prop("pcie-downstream-port", "device-id", "0x14bb", true);
+        object_register_sugar_prop("pci-bridge", "vendor-id", "0x1022", true);
+        object_register_sugar_prop("pci-bridge", "device-id", "0x14b8", true);
+        object_register_sugar_prop("hpet", "vendor-id", "0x1022", true);
+        object_register_sugar_prop("hpet", "min-tick", "0x37ee", true);
+    }
+
     if (kvm_enabled()) {
         kvmclock_create(pcmc->kvmclock_create_always);
     }

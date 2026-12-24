@@ -681,8 +681,7 @@ void build_append_pcihp_resources(Aml *scope /* \\_SB.PCI0 */,
 
     dev = aml_device("PHPR");
     aml_append(dev, aml_name_decl("_HID", aml_string("PNP0A06")));
-    aml_append(dev,
-               aml_name_decl("_UID", aml_string("PCI Hotplug resources")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(5)));
     /* device present, functioning, decoding, not shown in UI */
     aml_append(dev, aml_name_decl("_STA", aml_int(0xB)));
     crs = aml_resource_template();

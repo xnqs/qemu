@@ -690,7 +690,11 @@ static void smbios_build_type_4_table(MachineState *ms, unsigned instance,
     SMBIOS_BUILD_TABLE_PRE_SIZE(4, T4_BASE + instance,
                                 true, tbl_len); /* required */
 
-    snprintf(sock_str, sizeof(sock_str), "%s%2x", type4.sock_pfx, instance);
+    if (ms->smp.sockets == 1 && !test_bit(4, smbios_have_fields_bitmap)) {
+        snprintf(sock_str, sizeof(sock_str), "%s", type4.sock_pfx);
+    } else {
+        snprintf(sock_str, sizeof(sock_str), "%s%2x", type4.sock_pfx, instance);
+    }
     SMBIOS_TABLE_SET_STR(4, socket_designation_str, sock_str);
     t->processor_type = 0x03; /* CPU */
     t->processor_family = 0xfe; /* use Processor Family 2 field */
@@ -704,7 +708,7 @@ static void smbios_build_type_4_table(MachineState *ms, unsigned instance,
     }
     SMBIOS_TABLE_SET_STR(4, processor_version_str, type4.version);
     t->voltage = 0;
-    t->external_clock = cpu_to_le16(0); /* Unknown */
+    t->external_clock = cpu_to_le16(100); /* 100 MHz */
     t->max_speed = cpu_to_le16(type4.max_speed);
     t->current_speed = cpu_to_le16(type4.current_speed);
     t->status = 0x41; /* Socket populated, CPU enabled */
@@ -724,7 +728,7 @@ static void smbios_build_type_4_table(MachineState *ms, unsigned instance,
 
     t->thread_count = (threads_per_socket > 255) ? 0xFF : threads_per_socket;
 
-    t->processor_characteristics = cpu_to_le16(0x02); /* Unknown */
+    t->processor_characteristics = cpu_to_le16(0x00DC);
     t->processor_family2 = cpu_to_le16(type4.processor_family);
 
     if (tbl_len == SMBIOS_TYPE_4_LEN_V30) {
@@ -1019,6 +1023,22 @@ void smbios_set_default_processor_family(uint16_t processor_family)
 {
     if (type4.processor_family <= 0x01) {
         type4.processor_family = processor_family;
+    }
+}
+
+void smbios_set_default_cpu(const char *sock_pfx, const char *manufacturer,
+                            const char *version, uint16_t processor_family,
+                            uint64_t max_speed, uint64_t current_speed)
+{
+    SMBIOS_SET_DEFAULT(type4.sock_pfx, sock_pfx);
+    SMBIOS_SET_DEFAULT(type4.manufacturer, manufacturer);
+    SMBIOS_SET_DEFAULT(type4.version, version);
+    smbios_set_default_processor_family(processor_family);
+    if (type4.max_speed == DEFAULT_CPU_SPEED && max_speed) {
+        type4.max_speed = max_speed;
+    }
+    if (type4.current_speed == DEFAULT_CPU_SPEED && current_speed) {
+        type4.current_speed = current_speed;
     }
 }
 
@@ -1417,7 +1437,7 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
             save_opt(&smbios_type0.version, opts, "version");
             save_opt(&smbios_type0.date, opts, "date");
             smbios_type0.uefi = qemu_opt_get_bool(opts, "uefi", false);
-            smbios_type0.vm = qemu_opt_get_bool(opts, "vm", true);
+            smbios_type0.vm = qemu_opt_get_bool(opts, "vm", false);
 
             val = qemu_opt_get(opts, "release");
             if (val) {

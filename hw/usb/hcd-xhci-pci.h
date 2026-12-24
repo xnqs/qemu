@@ -41,6 +41,8 @@ typedef struct XHCIPciState {
     OnOffAuto msi;
     OnOffAuto msix;
     bool conditional_intr_mapping;
+    uint16_t vendor_id;
+    uint16_t device_id;
 } XHCIPciState;
 
 #endif

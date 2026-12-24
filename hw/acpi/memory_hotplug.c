@@ -350,7 +350,7 @@ void build_memory_hotplug_aml(Aml *table, uint32_t nr_mem,
 
         aml_append(mem_ctrl_dev, aml_name_decl("_HID", aml_string("PNP0A06")));
         aml_append(mem_ctrl_dev,
-            aml_name_decl("_UID", aml_string("Memory hotplug resources")));
+            aml_name_decl("_UID", aml_int(6)));
 
         crs = aml_resource_template();
         if (rs == AML_SYSTEM_IO) {
@@ -387,7 +387,7 @@ void build_memory_hotplug_aml(Aml *table, uint32_t nr_mem,
 
         aml_append(dev_container, aml_name_decl("_HID", aml_string("PNP0A06")));
         aml_append(dev_container,
-            aml_name_decl("_UID", aml_string("DIMM devices")));
+            aml_name_decl("_UID", aml_int(7)));
 
         assert(nr_mem <= ACPI_MAX_RAM_SLOTS);
         aml_append(dev_container,

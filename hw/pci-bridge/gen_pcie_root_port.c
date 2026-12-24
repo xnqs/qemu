@@ -35,6 +35,9 @@ struct GenPCIERootPort {
     PCIESlot parent_obj;
     /*< public >*/
 
+    uint16_t vendor_id;
+    uint16_t device_id;
+
     /* additional resources to reserve */
     PCIResReserve res_reserve;
 };
@@ -78,6 +81,9 @@ static void gen_rp_realize(DeviceState *dev, Error **errp)
         return;
     }
 
+    pci_config_set_vendor_id(d->config, grp->vendor_id);
+    pci_config_set_device_id(d->config, grp->device_id);
+
     /*
      * reserving IO space led to worse issues in 6.1, when this hunk was
      * introduced. (see commit: 211afe5c69b59). Keep this broken for 6.1
@@ -86,12 +92,19 @@ static void gen_rp_realize(DeviceState *dev, Error **errp)
     if (s->hide_native_hotplug_cap && grp->res_reserve.io == -1 && s->hotplug) {
         grp->res_reserve.io = GEN_PCIE_ROOT_DEFAULT_IO_RANGE;
     }
-    int rc = pci_bridge_qemu_reserve_cap_init(d, 0,
-                                              grp->res_reserve, errp);
 
-    if (rc < 0) {
-        rpc->parent_class.exit(d);
-        return;
+    if (s->hotplug ||
+        grp->res_reserve.bus != (uint32_t)-1 ||
+        grp->res_reserve.io != (uint64_t)-1 ||
+        grp->res_reserve.mem_non_pref != (uint64_t)-1 ||
+        grp->res_reserve.mem_pref_32 != (uint64_t)-1 ||
+        grp->res_reserve.mem_pref_64 != (uint64_t)-1) {
+        int rc = pci_bridge_qemu_reserve_cap_init(d, 0,
+                                                  grp->res_reserve, errp);
+        if (rc < 0) {
+            rpc->parent_class.exit(d);
+            return;
+        }
     }
 
     if (!grp->res_reserve.io) {
@@ -119,6 +132,8 @@ static const VMStateDescription vmstate_rp_dev = {
 };
 
 static const Property gen_rp_props[] = {
+    DEFINE_PROP_UINT16("vendor-id", GenPCIERootPort, vendor_id, 0x8086),
+    DEFINE_PROP_UINT16("device-id", GenPCIERootPort, device_id, 0x7A38),
     DEFINE_PROP_UINT32("bus-reserve", GenPCIERootPort,
                        res_reserve.bus, -1),
     DEFINE_PROP_SIZE("io-reserve", GenPCIERootPort,
@@ -130,9 +145,9 @@ static const Property gen_rp_props[] = {
     DEFINE_PROP_SIZE("pref64-reserve", GenPCIERootPort,
                      res_reserve.mem_pref_64, -1),
     DEFINE_PROP_PCIE_LINK_SPEED("speed", PCIESlot,
-                                speed, PCIE_LINK_SPEED_64),
+                                speed, PCIE_LINK_SPEED_16),
     DEFINE_PROP_PCIE_LINK_WIDTH("width", PCIESlot,
-                                width, PCIE_LINK_WIDTH_32),
+                                width, PCIE_LINK_WIDTH_16),
 };
 
 static void gen_rp_dev_class_init(ObjectClass *klass, const void *data)
@@ -141,8 +156,8 @@ static void gen_rp_dev_class_init(ObjectClass *klass, const void *data)
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
     PCIERootPortClass *rpc = PCIE_ROOT_PORT_CLASS(klass);
 
-    k->vendor_id = PCI_VENDOR_ID_REDHAT;
-    k->device_id = PCI_DEVICE_ID_REDHAT_PCIE_RP;
+    k->vendor_id = 0x8086;
+    k->device_id = 0x7A38;
     dc->desc = "PCI Express Root Port";
     dc->vmsd = &vmstate_rp_dev;
     device_class_set_props(dc, gen_rp_props);

@@ -363,7 +363,7 @@ void build_cpus_aml(Aml *table, MachineState *machine, CPUHotplugFeatures opts,
         aml_append(cpu_ctrl_dev,
             aml_name_decl("_HID", aml_eisaid("PNP0A06")));
         aml_append(cpu_ctrl_dev,
-            aml_name_decl("_UID", aml_string("CPU Hotplug resources")));
+            aml_name_decl("_UID", aml_int(4)));
         aml_append(cpu_ctrl_dev, aml_mutex(CPU_LOCK, 0));
 
         assert((rs == AML_SYSTEM_IO) || (rs == AML_SYSTEM_MEMORY));

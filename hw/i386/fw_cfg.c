@@ -61,6 +61,35 @@ void fw_cfg_add_e820(FWCfgState *fw_cfg)
     fw_cfg_add_file(fw_cfg, "etc/e820", table, nr_e820 * sizeof(*table));
 }
 
+#ifdef CONFIG_SMBIOS
+static const char *fw_cfg_cpu_brand_string(X86CPU *cpu, const char *fallback)
+{
+    static char brand[49];
+    const char *p;
+    size_t len;
+
+    for (size_t i = 0; i < 48; i++) {
+        brand[i] = (char)(cpu->env.cpuid_model[i >> 2] >> (8 * (i & 3)));
+    }
+    brand[48] = '\0';
+
+    p = brand;
+    while (*p == ' ') {
+        p++;
+    }
+    len = strlen(p);
+    while (len > 0 && p[len - 1] == ' ') {
+        len--;
+    }
+    if (len == 0 || strstr(p, "QEMU") || strstr(p, "Virtual")) {
+        return fallback;
+    }
+    memmove(brand, p, len);
+    brand[len] = '\0';
+    return brand;
+}
+#endif
+
 void fw_cfg_build_smbios(PCMachineState *pcms, FWCfgState *fw_cfg,
                          SmbiosEntryPointType ep_type)
 {
@@ -75,9 +104,27 @@ void fw_cfg_build_smbios(PCMachineState *pcms, FWCfgState *fw_cfg,
     int nr_e820;
 
     if (pcmc->smbios_defaults) {
-        smbios_set_defaults("ASUSTeK COMPUTER INC.",
-                            "ROG STRIX Z790-E GAMING WIFI",
-                            "Rev 1.xx");
+        if (IS_AMD_CPU(&cpu->env)) {
+            smbios_set_default_cpu("AM5",
+                                   "Advanced Micro Devices, Inc.",
+                                   fw_cfg_cpu_brand_string(cpu,
+                                       "AMD Ryzen 5 6600H with Radeon Graphics"),
+                                   0x006B, /* AMD Zen Processor Family */
+                                   4500, 3300);
+            smbios_set_defaults("ASUSTeK COMPUTER INC.",
+                                "ROG STRIX B650E-F GAMING WIFI",
+                                "Rev 1.xx");
+        } else {
+            smbios_set_default_cpu("LGA1700",
+                                   "Intel(R) Corporation",
+                                   fw_cfg_cpu_brand_string(cpu,
+                                       "Intel(R) Core(TM) i7-13700K"),
+                                   0x00C6, /* Intel Core i7 */
+                                   5400, 3400);
+            smbios_set_defaults("ASUSTeK COMPUTER INC.",
+                                "ROG STRIX Z790-E GAMING WIFI",
+                                "Rev 1.xx");
+        }
     }
 
     /* tell smbios about cpuid version and features */

@@ -18,7 +18,7 @@
 
 #define HPET_BASE               0xfed00000
 #define HPET_LEN                0x400
-#define HPET_CLK_PERIOD         10 /* 10 ns*/
+#define HPET_CLK_PERIOD_FS      69841279ULL /* 14.31818 MHz in femtoseconds */
 
 #define FS_PER_NS 1000000       /* 1000000 femtoseconds == 1 ns */
 #define HPET_MIN_TIMERS         3

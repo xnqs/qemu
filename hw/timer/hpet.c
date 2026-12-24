@@ -29,6 +29,7 @@
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "qemu/timer.h"
+#include "qemu/host-utils.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/timer/hpet.h"
 #include "hw/core/sysbus.h"
@@ -83,6 +84,8 @@ struct HPETState {
     uint8_t num_timers;
     uint8_t num_timers_save;
     uint32_t intcap;
+    uint16_t vendor_id;
+    uint16_t min_tick;
     HPETTimer timer[HPET_MAX_TIMERS];
 
     /* Memory-mapped, software visible registers */
@@ -130,12 +133,12 @@ static uint32_t hpet_time_after(uint64_t a, uint64_t b)
 
 static uint64_t ticks_to_ns(uint64_t value)
 {
-    return value * HPET_CLK_PERIOD;
+    return muldiv64(value, HPET_CLK_PERIOD_FS, FS_PER_NS);
 }
 
 static uint64_t ns_to_ticks(uint64_t value)
 {
-    return value / HPET_CLK_PERIOD;
+    return muldiv64(value, FS_PER_NS, HPET_CLK_PERIOD_FS);
 }
 
 static uint64_t hpet_fixup_reg(uint64_t new, uint64_t old, uint64_t mask)
@@ -675,6 +678,7 @@ static void hpet_reset(DeviceState *d)
     s->config = 0ULL;
     hpet_fw_cfg.hpet[s->hpet_id].event_timer_block_id = (uint32_t)s->capability;
     hpet_fw_cfg.hpet[s->hpet_id].address = sbd->mmio[0].addr;
+    hpet_fw_cfg.hpet[s->hpet_id].min_tick = s->min_tick;
 
     /* to document that the RTC lowers its output on reset as well */
     s->rtc_irq_level = 0;
@@ -751,9 +755,12 @@ static void hpet_realize(DeviceState *dev, Error **errp)
     }
 
     /* 64-bit General Capabilities and ID Register; LegacyReplacementRoute. */
-    s->capability = 0x8086a001ULL;
+    s->capability = ((uint64_t)s->vendor_id << 16) | 0xa001ULL;
     s->capability |= (s->num_timers - 1) << HPET_ID_NUM_TIM_SHIFT;
-    s->capability |= ((uint64_t)(HPET_CLK_PERIOD * FS_PER_NS) << 32);
+    s->capability |= (HPET_CLK_PERIOD_FS << 32);
+
+    hpet_fw_cfg.hpet[s->hpet_id].event_timer_block_id = (uint32_t)s->capability;
+    hpet_fw_cfg.hpet[s->hpet_id].min_tick = s->min_tick;
 
     qdev_init_gpio_in(dev, hpet_handle_legacy_irq, 2);
     qdev_init_gpio_out(dev, &s->pit_enabled, 1);
@@ -763,6 +770,8 @@ static const Property hpet_device_properties[] = {
     DEFINE_PROP_UINT8("timers", HPETState, num_timers, HPET_MIN_TIMERS),
     DEFINE_PROP_BIT("msi", HPETState, flags, HPET_MSI_SUPPORT, false),
     DEFINE_PROP_UINT32(HPET_INTCAP, HPETState, intcap, 0),
+    DEFINE_PROP_UINT16("vendor-id", HPETState, vendor_id, 0x8086),
+    DEFINE_PROP_UINT16("min-tick", HPETState, min_tick, 0x0080),
 };
 
 static void hpet_device_class_init(ObjectClass *klass, const void *data)

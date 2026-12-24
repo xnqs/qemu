@@ -391,44 +391,14 @@ static Aml *build_prt(bool is_pci0_prt)
 static void build_hpet_aml(Aml *table)
 {
     Aml *crs;
-    Aml *field;
     Aml *method;
-    Aml *if_ctx;
     Aml *scope = aml_scope("_SB");
     Aml *dev = aml_device("HPET");
-    Aml *zero = aml_int(0);
-    Aml *id = aml_local(0);
-    Aml *period = aml_local(1);
 
     aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0103")));
-    aml_append(dev, aml_name_decl("_UID", zero));
-
-    aml_append(dev,
-        aml_operation_region("HPTM", AML_SYSTEM_MEMORY, aml_int(HPET_BASE),
-                             HPET_LEN));
-    field = aml_field("HPTM", AML_DWORD_ACC, AML_LOCK, AML_PRESERVE);
-    aml_append(field, aml_named_field("VEND", 32));
-    aml_append(field, aml_named_field("PRD", 32));
-    aml_append(dev, field);
+    aml_append(dev, aml_name_decl("_UID", aml_int(0)));
 
     method = aml_method("_STA", 0, AML_NOTSERIALIZED);
-    aml_append(method, aml_store(aml_name("VEND"), id));
-    aml_append(method, aml_store(aml_name("PRD"), period));
-    aml_append(method, aml_shiftright(id, aml_int(16), id));
-    if_ctx = aml_if(aml_lor(aml_equal(id, zero),
-                            aml_equal(id, aml_int(0xffff))));
-    {
-        aml_append(if_ctx, aml_return(zero));
-    }
-    aml_append(method, if_ctx);
-
-    if_ctx = aml_if(aml_lor(aml_equal(period, zero),
-                            aml_lgreater(period, aml_int(100000000))));
-    {
-        aml_append(if_ctx, aml_return(zero));
-    }
-    aml_append(method, if_ctx);
-
     aml_append(method, aml_return(aml_int(0x0F)));
     aml_append(dev, method);
 
@@ -475,39 +445,38 @@ static Aml *build_vmbus_device_aml(VMBusBridge *vmbus_bridge)
     return dev;
 }
 
-static void build_dbg_aml(Aml *table)
+static void build_static_cpus_aml(Aml *table, MachineState *machine)
 {
-    Aml *field;
-    Aml *method;
-    Aml *while_ctx;
-    Aml *scope = aml_scope("\\");
-    Aml *buf = aml_local(0);
-    Aml *len = aml_local(1);
-    Aml *idx = aml_local(2);
+    Aml *sb_scope = aml_scope("_SB");
+    MachineClass *mc = MACHINE_GET_CLASS(machine);
+    const CPUArchIdList *arch_ids = mc->possible_cpu_arch_ids(machine);
+    int i;
 
-    aml_append(scope,
-       aml_operation_region("DBG", AML_SYSTEM_IO, aml_int(0x0402), 0x01));
-    field = aml_field("DBG", AML_BYTE_ACC, AML_NOLOCK, AML_PRESERVE);
-    aml_append(field, aml_named_field("DBGB", 8));
-    aml_append(scope, field);
+    for (i = 0; i < arch_ids->len; i++) {
+        Aml *dev;
+        Aml *method;
 
-    method = aml_method("DBUG", 1, AML_NOTSERIALIZED);
+        if (!arch_ids->cpus[i].cpu) {
+            continue;
+        }
 
-    aml_append(method, aml_to_hexstring(aml_arg(0), buf));
-    aml_append(method, aml_to_buffer(buf, buf));
-    aml_append(method, aml_subtract(aml_sizeof(buf), aml_int(1), len));
-    aml_append(method, aml_store(aml_int(0), idx));
+        dev = aml_device("C%.03X", i);
+        aml_append(dev, aml_name_decl("_HID", aml_string("ACPI0007")));
+        aml_append(dev, aml_name_decl("_UID", aml_int(i)));
 
-    while_ctx = aml_while(aml_lless(idx, len));
-    aml_append(while_ctx,
-        aml_store(aml_derefof(aml_index(buf, idx)), aml_name("DBGB")));
-    aml_append(while_ctx, aml_increment(idx));
-    aml_append(method, while_ctx);
+        method = aml_method("_STA", 0, AML_NOTSERIALIZED);
+        aml_append(method, aml_return(aml_int(0x0F)));
+        aml_append(dev, method);
 
-    aml_append(method, aml_store(aml_int(0x0A), aml_name("DBGB")));
-    aml_append(scope, method);
+        if (arch_ids->cpus[i].props.has_node_id) {
+            aml_append(dev, aml_name_decl("_PXM",
+                       aml_int(arch_ids->cpus[i].props.node_id)));
+        }
 
-    aml_append(table, scope);
+        aml_append(sb_scope, dev);
+    }
+
+    aml_append(table, sb_scope);
 }
 
 static Aml *build_link_dev(const char *name, uint8_t uid, Aml *reg)
@@ -800,9 +769,10 @@ static Aml *build_q35_dram_controller(const AcpiMcfgInfo *mcfg)
     Aml *dev;
     Aml *resource_template;
 
-    /* DRAM controller */
-    dev = aml_device("DRAC");
-    aml_append(dev, aml_name_decl("_HID", aml_string("PNP0C01")));
+    /* Motherboard PCIe MMCONFIG resource reservation */
+    dev = aml_device("PDRC");
+    aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0C02")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(1)));
 
     resource_template = aml_resource_template();
     if (mcfg->base + mcfg->size - 1 >= (1ULL << 32)) {
@@ -875,6 +845,7 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
     TPMIf *tpm = tpm_find();
 #endif
     bool cxl_present = false;
+    bool has_cpu_hotplug = machine->smp.cpus < machine->smp.max_cpus;
     int i;
     VMBusBridge *vmbus_bridge = vmbus_bridge_find();
     AcpiTable table = { .sig = "DSDT", .rev = 1, .oem_id = x86ms->oem_id,
@@ -885,7 +856,6 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
     acpi_table_begin(&table, table_data);
     dsdt = init_aml_allocator();
 
-    build_dbg_aml(dsdt);
     if (i440fx) {
         sb_scope = aml_scope("_SB");
         dev = aml_device("PCI0");
@@ -912,11 +882,11 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
             aml_append(sb_scope, build_q35_dram_controller(&mcfg));
         }
 
-        if (pm->smi_on_cpuhp) {
+        if (pm->smi_on_cpuhp && has_cpu_hotplug) {
             /* reserve SMI block resources, IO ports 0xB2, 0xB3 */
             dev = aml_device("PCI0.SMI0");
             aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0A06")));
-            aml_append(dev, aml_name_decl("_UID", aml_string("SMI resources")));
+            aml_append(dev, aml_name_decl("_UID", aml_int(2)));
             crs = aml_resource_template();
             aml_append(crs,
                 aml_io(
@@ -967,7 +937,7 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
     }
     aml_append(dsdt, scope);
 
-    {
+    if (has_cpu_hotplug) {
         CPUHotplugFeatures opts = {
             .acpi_1_compatible = true,
             .smi_path = pm->smi_on_cpuhp ? "\\_SB.PCI0.SMI0.SMIC" : NULL,
@@ -976,6 +946,8 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
         build_cpus_aml(dsdt, machine, opts, pc_madt_cpu_entry,
                        pm->cpu_hp_io_base, "\\_SB.PCI0", "\\_GPE._E02",
                        AML_SYSTEM_IO);
+    } else {
+        build_static_cpus_aml(dsdt, machine);
     }
 
     if (pcms->memhp_io_base && nr_mem) {
@@ -1135,7 +1107,7 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
     /* reserve GPE0 block resources */
     dev = aml_device("GPE0");
     aml_append(dev, aml_name_decl("_HID", aml_string("PNP0A06")));
-    aml_append(dev, aml_name_decl("_UID", aml_string("GPE0 resources")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(3)));
     /* device present, functioning, decoding, not shown in UI */
     aml_append(dev, aml_name_decl("_STA", aml_int(0xB)));
     crs = aml_resource_template();
@@ -1291,21 +1263,28 @@ static void
 build_hpet(GArray *table_data, BIOSLinker *linker, const char *oem_id,
            const char *oem_table_id)
 {
+    uint32_t block_id = 0x8086a201;
+    uint16_t min_tick = 0x0080;
     AcpiTable table = { .sig = "HPET", .rev = 1,
                         .oem_id = oem_id, .oem_table_id = oem_table_id };
+
+    if (hpet_fw_cfg.count != UINT8_MAX && hpet_fw_cfg.count > 0) {
+        block_id = hpet_fw_cfg.hpet[0].event_timer_block_id;
+        min_tick = hpet_fw_cfg.hpet[0].min_tick;
+    }
 
     acpi_table_begin(&table, table_data);
     /* Note timer_block_id value must be kept in sync with value advertised by
      * emulated hpet
      */
     /* Event Timer Block ID */
-    build_append_int_noprefix(table_data, 0x8086a201, 4);
+    build_append_int_noprefix(table_data, block_id, 4);
     /* BASE_ADDRESS */
     build_append_gas(table_data, AML_AS_SYSTEM_MEMORY, 0, 0, 0, HPET_BASE);
     /* HPET Number */
     build_append_int_noprefix(table_data, 0, 1);
     /* Main Counter Minimum Clock_tick in Periodic Mode */
-    build_append_int_noprefix(table_data, 0, 2);
+    build_append_int_noprefix(table_data, min_tick, 2);
     /* Page Protection And OEM Attribute */
     build_append_int_noprefix(table_data, 0, 1);
     acpi_table_end(linker, &table);

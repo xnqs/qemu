@@ -25,6 +25,8 @@ struct PCIEPCIBridge {
 
     OnOffAuto msi;
     MemoryRegion shpc_bar;
+    uint16_t vendor_id;
+    uint16_t device_id;
     /*< public >*/
 };
 
@@ -36,6 +38,9 @@ static void pcie_pci_bridge_realize(PCIDevice *d, Error **errp)
     PCIBridge *br = PCI_BRIDGE(d);
     PCIEPCIBridge *pcie_br = PCIE_PCI_BRIDGE_DEV(d);
     int rc, pos;
+
+    pci_config_set_vendor_id(d->config, pcie_br->vendor_id);
+    pci_config_set_device_id(d->config, pcie_br->device_id);
 
     pci_bridge_initfn(d, TYPE_PCI_BUS);
 
@@ -125,6 +130,8 @@ static void pcie_pci_bridge_write_config(PCIDevice *d,
 
 static const Property pcie_pci_bridge_dev_properties[] = {
         DEFINE_PROP_ON_OFF_AUTO("msi", PCIEPCIBridge, msi, ON_OFF_AUTO_AUTO),
+        DEFINE_PROP_UINT16("vendor-id", PCIEPCIBridge, vendor_id, 0x8086),
+        DEFINE_PROP_UINT16("device-id", PCIEPCIBridge, device_id, 0x244E),
 };
 
 static const VMStateDescription pcie_pci_bridge_dev_vmstate = {
@@ -143,8 +150,8 @@ static void pcie_pci_bridge_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
     HotplugHandlerClass *hc = HOTPLUG_HANDLER_CLASS(klass);
 
-    k->vendor_id = PCI_VENDOR_ID_REDHAT;
-    k->device_id = PCI_DEVICE_ID_REDHAT_PCIE_BRIDGE;
+    k->vendor_id = 0x8086;
+    k->device_id = 0x244E;
     k->realize = pcie_pci_bridge_realize;
     k->exit = pcie_pci_bridge_exit;
     k->config_write = pcie_pci_bridge_write_config;

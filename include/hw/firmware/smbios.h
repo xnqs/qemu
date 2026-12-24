@@ -332,6 +332,9 @@ void smbios_entry_add(QemuOpts *opts, Error **errp);
 void smbios_set_cpuid(uint32_t version, uint32_t features);
 void smbios_set_defaults(const char *manufacturer, const char *product,
                          const char *version);
+void smbios_set_default_cpu(const char *sock_pfx, const char *manufacturer,
+                            const char *version, uint16_t processor_family,
+                            uint64_t max_speed, uint64_t current_speed);
 void smbios_set_default_processor_family(uint16_t processor_family);
 uint8_t *smbios_get_table_legacy(size_t *length, Error **errp);
 void smbios_get_tables(MachineState *ms,

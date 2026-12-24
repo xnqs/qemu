@@ -126,6 +126,13 @@ static void usb_xhci_pci_realize(struct PCIDevice *dev, Error **errp)
     Error *err = NULL;
     XHCIPciState *s = XHCI_PCI(dev);
 
+    if (s->vendor_id) {
+        pci_config_set_vendor_id(dev->config, s->vendor_id);
+    }
+    if (s->device_id) {
+        pci_config_set_device_id(dev->config, s->device_id);
+    }
+
     dev->config[PCI_CLASS_PROG] = 0x30;    /* xHCI */
     dev->config[PCI_INTERRUPT_PIN] = 0x01; /* interrupt pin 1 */
     dev->config[PCI_CACHE_LINE_SIZE] = 0x10;
@@ -273,13 +280,20 @@ static const TypeInfo xhci_pci_info = {
     },
 };
 
+static const Property qemu_xhci_properties[] = {
+    DEFINE_PROP_UINT16("vendor-id", XHCIPciState, vendor_id, 0x8086),
+    DEFINE_PROP_UINT16("device-id", XHCIPciState, device_id, 0x7A60),
+};
+
 static void qemu_xhci_class_init(ObjectClass *klass, const void *data)
 {
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    DeviceClass *dc = DEVICE_CLASS(klass);
 
-    k->vendor_id    = PCI_VENDOR_ID_REDHAT;
-    k->device_id    = PCI_DEVICE_ID_REDHAT_XHCI;
+    k->vendor_id    = 0x8086;
+    k->device_id    = 0x7A60;
     k->revision     = 0x01;
+    device_class_set_props(dc, qemu_xhci_properties);
 }
 
 static void qemu_xhci_instance_init(Object *obj)

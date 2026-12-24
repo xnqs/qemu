@@ -29,6 +29,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(GenPCIEDownstreamPort, GEN_PCIE_DOWNSTREAM_PORT)
 
 struct GenPCIEDownstreamPort {
     PCIESlot parent_obj;
+
+    uint16_t vendor_id;
+    uint16_t device_id;
 };
 
 #define GEN_PCIE_DOWNSTREAM_PORT_AER_OFFSET      0x100
@@ -83,7 +86,11 @@ static void gen_downstream_realize(PCIDevice *d, Error **errp)
 {
     PCIEPort *p = PCIE_PORT(d);
     PCIESlot *s = PCIE_SLOT(d);
+    GenPCIEDownstreamPort *dsp = GEN_PCIE_DOWNSTREAM_PORT(d);
     int rc;
+
+    pci_config_set_vendor_id(d->config, dsp->vendor_id);
+    pci_config_set_device_id(d->config, dsp->device_id);
 
     pci_bridge_initfn(d, TYPE_PCIE_BUS);
     pcie_port_init_reg(d);
@@ -157,12 +164,14 @@ static const VMStateDescription vmstate_gen_pcie_downstream_port = {
 };
 
 static const Property gen_pcie_downstream_port_props[] = {
+    DEFINE_PROP_UINT16("vendor-id", GenPCIEDownstreamPort, vendor_id, 0x8086),
+    DEFINE_PROP_UINT16("device-id", GenPCIEDownstreamPort, device_id, 0x7A31),
     DEFINE_PROP_BIT(COMPAT_PROP_PCP, PCIDevice, cap_present,
                     QEMU_PCIE_SLTCAP_PCP_BITNR, true),
     DEFINE_PROP_PCIE_LINK_SPEED("speed", PCIESlot,
-                                speed, PCIE_LINK_SPEED_64),
+                                speed, PCIE_LINK_SPEED_16),
     DEFINE_PROP_PCIE_LINK_WIDTH("width", PCIESlot,
-                                width, PCIE_LINK_WIDTH_32),
+                                width, PCIE_LINK_WIDTH_16),
 };
 
 static void gen_pcie_downstream_port_class_init(ObjectClass *klass,
@@ -174,8 +183,8 @@ static void gen_pcie_downstream_port_class_init(ObjectClass *klass,
     k->config_write = gen_downstream_write_config;
     k->realize = gen_downstream_realize;
     k->exit = gen_downstream_exitfn;
-    k->vendor_id = PCI_VENDOR_ID_REDHAT;
-    k->device_id = PCI_DEVICE_ID_REDHAT_PCIE_DSP;
+    k->vendor_id = 0x8086;
+    k->device_id = 0x7A31;
     set_bit(DEVICE_CATEGORY_BRIDGE, dc->categories);
     dc->desc = "PCI Express Downstream Port";
     device_class_set_legacy_reset(dc, gen_downstream_reset);

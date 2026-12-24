@@ -49,6 +49,9 @@ struct PCIBridgeDev {
 
     OnOffAuto msi;
 
+    uint16_t vendor_id;
+    uint16_t device_id;
+
     /* additional resources to reserve */
     PCIResReserve res_reserve;
 };
@@ -59,6 +62,9 @@ static void pci_bridge_dev_realize(PCIDevice *dev, Error **errp)
     PCIBridgeDev *bridge_dev = PCI_BRIDGE_DEV(dev);
     int err;
     Error *local_err = NULL;
+
+    pci_config_set_vendor_id(dev->config, bridge_dev->vendor_id);
+    pci_config_set_device_id(dev->config, bridge_dev->device_id);
 
     pci_bridge_initfn(dev, TYPE_PCI_BUS);
 
@@ -176,6 +182,8 @@ static const Property pci_bridge_dev_properties[] = {
                             ON_OFF_AUTO_AUTO),
     DEFINE_PROP_BIT(PCI_BRIDGE_DEV_PROP_SHPC, PCIBridgeDev, flags,
                     PCI_BRIDGE_DEV_F_SHPC_REQ, true),
+    DEFINE_PROP_UINT16("vendor-id", PCIBridgeDev, vendor_id, 0x8086),
+    DEFINE_PROP_UINT16("device-id", PCIBridgeDev, device_id, 0x244E),
     DEFINE_PROP_UINT32("bus-reserve", PCIBridgeDev,
                        res_reserve.bus, -1),
     DEFINE_PROP_SIZE("io-reserve", PCIBridgeDev,
@@ -249,8 +257,8 @@ static void pci_bridge_dev_class_init(ObjectClass *klass, const void *data)
     k->realize = pci_bridge_dev_realize;
     k->exit = pci_bridge_dev_exitfn;
     k->config_write = pci_bridge_dev_write_config;
-    k->vendor_id = PCI_VENDOR_ID_REDHAT;
-    k->device_id = PCI_DEVICE_ID_REDHAT_BRIDGE;
+    k->vendor_id = 0x8086;
+    k->device_id = 0x244E;
     k->class_id = PCI_CLASS_BRIDGE_PCI;
     dc->desc = "Standard PCI Bridge";
     device_class_set_legacy_reset(dc, qdev_pci_bridge_dev_reset);

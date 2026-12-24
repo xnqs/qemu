@@ -30,6 +30,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(GenPCIEUpstreamPort, GEN_PCIE_UPSTREAM_PORT)
 struct GenPCIEUpstreamPort {
     PCIEPort parent_obj;
 
+    uint16_t vendor_id;
+    uint16_t device_id;
     PCIExpLinkSpeed speed;
     PCIExpLinkWidth width;
 };
@@ -78,7 +80,11 @@ static void gen_upstream_reset(DeviceState *qdev)
 static void gen_upstream_realize(PCIDevice *d, Error **errp)
 {
     PCIEPort *p = PCIE_PORT(d);
+    GenPCIEUpstreamPort *usp = GEN_PCIE_UPSTREAM_PORT(d);
     int rc;
+
+    pci_config_set_vendor_id(d->config, usp->vendor_id);
+    pci_config_set_device_id(d->config, usp->device_id);
 
     pci_bridge_initfn(d, TYPE_PCIE_BUS);
     pcie_port_init_reg(d);
@@ -134,10 +140,12 @@ static const VMStateDescription vmstate_gen_pcie_upstream_port = {
 };
 
 static const Property gen_pcie_upstream_port_props[] = {
+    DEFINE_PROP_UINT16("vendor-id", GenPCIEUpstreamPort, vendor_id, 0x8086),
+    DEFINE_PROP_UINT16("device-id", GenPCIEUpstreamPort, device_id, 0x7A30),
     DEFINE_PROP_PCIE_LINK_SPEED("speed", GenPCIEUpstreamPort,
-                                speed, PCIE_LINK_SPEED_64),
+                                speed, PCIE_LINK_SPEED_16),
     DEFINE_PROP_PCIE_LINK_WIDTH("width", GenPCIEUpstreamPort,
-                                width, PCIE_LINK_WIDTH_32),
+                                width, PCIE_LINK_WIDTH_16),
 };
 
 static void gen_pcie_upstream_port_class_init(ObjectClass *klass,
@@ -149,8 +157,8 @@ static void gen_pcie_upstream_port_class_init(ObjectClass *klass,
     k->config_write = gen_upstream_write_config;
     k->realize = gen_upstream_realize;
     k->exit = gen_upstream_exitfn;
-    k->vendor_id = PCI_VENDOR_ID_REDHAT;
-    k->device_id = PCI_DEVICE_ID_REDHAT_PCIE_USP;
+    k->vendor_id = 0x8086;
+    k->device_id = 0x7A30;
     set_bit(DEVICE_CATEGORY_BRIDGE, dc->categories);
     dc->desc = "PCI Express Upstream Port";
     device_class_set_legacy_reset(dc, gen_upstream_reset);
