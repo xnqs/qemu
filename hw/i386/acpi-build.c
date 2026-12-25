@@ -163,10 +163,13 @@ static void init_common_fadt_data(MachineState *ms, Object *o,
              */
             ((ms->smp.max_cpus > 8) ?
                         (1 << ACPI_FADT_F_FORCE_APIC_CLUSTER_MODEL) : 0),
-        .int_model = 1 /* Multiple APIC */,
+        .int_model = 0 /* Reserved in ACPI 2.0+ */,
+        .pm_profile = 1 /* Desktop */,
         .rtc_century = RTC_CENTURY,
-        .plvl2_lat = 0xfff /* C2 state not supported */,
-        .plvl3_lat = 0xfff /* C3 state not supported */,
+        .plvl2_lat = 0x0065 /* >100 disables C2 per ACPI spec */,
+        .plvl3_lat = 0x03E9 /* >1000 disables C3 per ACPI spec */,
+        .flush_size = 0x0400,
+        .flush_stride = 0x0010,
         .smi_cmd = smm_enabled ? ACPI_PORT_SMI_CMD : 0,
         .sci_int = object_property_get_uint(o, ACPI_PM_PROP_SCI_INT, NULL),
         .acpi_enable_cmd =
@@ -189,9 +192,12 @@ static void init_common_fadt_data(MachineState *ms, Object *o,
 
     /*
      * ACPI v2, Table 5-10 - Fixed ACPI Description Table Boot Architecture
-     * Flags, bit offset 1 - 8042.
+     * Flags: bit 0 = Legacy Devices, bit 1 = 8042.
      */
     fadt.iapc_boot_arch = iapc_boot_arch_8042();
+    if (fadt.iapc_boot_arch) {
+        fadt.iapc_boot_arch |= 0x0001;
+    }
 
     *data = fadt;
 }
@@ -214,6 +220,7 @@ static void acpi_get_pm_info(MachineState *machine, AcpiPmInfo *pm)
     if (piix) {
         /* w2k requires FADT(rev1) or it won't boot, keep PC compatible */
         pm->fadt.rev = 1;
+        pm->fadt.int_model = 1;
         pm->cpu_hp_io_base = PIIX4_CPU_HOTPLUG_IO_BASE;
     }
     if (lpc) {
@@ -496,7 +503,7 @@ static Aml *build_link_dev(const char *name, uint8_t uid, Aml *reg)
     aml_append(dev, aml_name_decl("_PRS", crs));
 
     method = aml_method("_STA", 0, AML_NOTSERIALIZED);
-    aml_append(method, aml_return(aml_call1("IQST", reg)));
+    aml_append(method, aml_return(aml_call1("PSTA", reg)));
     aml_append(dev, method);
 
     method = aml_method("_DIS", 0, AML_NOTSERIALIZED);
@@ -504,7 +511,7 @@ static Aml *build_link_dev(const char *name, uint8_t uid, Aml *reg)
     aml_append(dev, method);
 
     method = aml_method("_CRS", 0, AML_NOTSERIALIZED);
-    aml_append(method, aml_return(aml_call1("IQCR", reg)));
+    aml_append(method, aml_return(aml_call1("PCRS", reg)));
     aml_append(dev, method);
 
     method = aml_method("_SRS", 1, AML_NOTSERIALIZED);
@@ -515,43 +522,12 @@ static Aml *build_link_dev(const char *name, uint8_t uid, Aml *reg)
     return dev;
  }
 
-static Aml *build_gsi_link_dev(const char *name, uint8_t uid, uint8_t gsi)
-{
-    Aml *dev;
-    Aml *crs;
-    Aml *method;
-    uint32_t irqs;
-
-    dev = aml_device("%s", name);
-    aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0C0F")));
-    aml_append(dev, aml_name_decl("_UID", aml_int(uid)));
-
-    crs = aml_resource_template();
-    irqs = gsi;
-    aml_append(crs, aml_interrupt(AML_CONSUMER, AML_LEVEL, AML_ACTIVE_HIGH,
-                                  AML_SHARED, &irqs, 1));
-    aml_append(dev, aml_name_decl("_PRS", crs));
-
-    aml_append(dev, aml_name_decl("_CRS", crs));
-
-    /*
-     * _DIS can be no-op because the interrupt cannot be disabled.
-     */
-    method = aml_method("_DIS", 0, AML_NOTSERIALIZED);
-    aml_append(dev, method);
-
-    method = aml_method("_SRS", 1, AML_NOTSERIALIZED);
-    aml_append(dev, method);
-
-    return dev;
-}
-
 /* _CRS method - get current settings */
 static Aml *build_iqcr_method(bool is_piix4)
 {
     Aml *if_ctx;
     uint32_t irqs;
-    Aml *method = aml_method("IQCR", 1, AML_SERIALIZED);
+    Aml *method = aml_method("PCRS", 1, AML_SERIALIZED);
     Aml *crs = aml_resource_template();
 
     irqs = 0;
@@ -580,7 +556,7 @@ static Aml *build_iqcr_method(bool is_piix4)
 static Aml *build_irq_status_method(void)
 {
     Aml *if_ctx;
-    Aml *method = aml_method("IQST", 1, AML_NOTSERIALIZED);
+    Aml *method = aml_method("PSTA", 1, AML_NOTSERIALIZED);
 
     if_ctx = aml_if(aml_and(aml_int(0x80), aml_arg(0), NULL));
     aml_append(if_ctx, aml_return(aml_int(0x09)));
@@ -644,61 +620,61 @@ static void build_piix4_pci0_int(Aml *table)
     aml_append(table, sb_scope);
 }
 
-static void append_q35_prt_entry(Aml *ctx, uint32_t nr, const char *name)
+static void append_q35_prt_entry(Aml *ctx, uint32_t nr, char pirq_start,
+                                 bool apic_mode)
 {
     int i;
     int head;
     Aml *pkg;
-    char base = name[3] < 'E' ? 'A' : 'E';
-    char *s = g_strdup(name);
+    char base = pirq_start < 'E' ? 'A' : 'E';
+    char link_name[5] = "LNK ";
     Aml *a_nr = aml_int((nr << 16) | 0xffff);
 
-    assert(strlen(s) == 4);
-
-    head = name[3] - base;
+    head = pirq_start - base;
     for (i = 0; i < 4; i++) {
+        char pirq;
+
         if (head + i > 3) {
             head = i * -1;
         }
-        s[3] = base + head + i;
+        pirq = base + head + i;
         pkg = aml_package(4);
         aml_append(pkg, a_nr);
         aml_append(pkg, aml_int(i));
-        aml_append(pkg, aml_name("%s", s));
-        aml_append(pkg, aml_int(0));
+        if (apic_mode) {
+            /* Hardwired GSI routing: PIRQ[A-H] -> GSI 0x10..0x17 */
+            aml_append(pkg, aml_int(0));
+            aml_append(pkg, aml_int(0x10 + (pirq - 'A')));
+        } else {
+            link_name[3] = pirq;
+            aml_append(pkg, aml_name("%s", link_name));
+            aml_append(pkg, aml_int(0));
+        }
         aml_append(ctx, pkg);
     }
-    g_free(s);
 }
 
-static Aml *build_q35_routing_table(const char *str)
+static Aml *build_q35_routing_table(bool apic_mode)
 {
     int i;
     Aml *pkg;
-    char *name = g_strdup_printf("%s ", str);
 
     pkg = aml_package(128);
     for (i = 0; i < 0x18; i++) {
-            name[3] = 'E' + (i & 0x3);
-            append_q35_prt_entry(pkg, i, name);
+        append_q35_prt_entry(pkg, i, 'E' + (i & 0x3), apic_mode);
     }
 
-    name[3] = 'E';
-    append_q35_prt_entry(pkg, 0x18, name);
+    append_q35_prt_entry(pkg, 0x18, 'E', apic_mode);
 
     /* INTA -> PIRQA for slot 25 - 31, see the default value of D<N>IR */
     for (i = 0x0019; i < 0x1e; i++) {
-        name[3] = 'A';
-        append_q35_prt_entry(pkg, i, name);
+        append_q35_prt_entry(pkg, i, 'A', apic_mode);
     }
 
     /* PCIe->PCI bridge. use PIRQ[E-H] */
-    name[3] = 'E';
-    append_q35_prt_entry(pkg, 0x1e, name);
-    name[3] = 'A';
-    append_q35_prt_entry(pkg, 0x1f, name);
+    append_q35_prt_entry(pkg, 0x1e, 'E', apic_mode);
+    append_q35_prt_entry(pkg, 0x1f, 'A', apic_mode);
 
-    g_free(name);
     return pkg;
 }
 
@@ -709,17 +685,17 @@ static void build_q35_pci0_int(Aml *table)
     Aml *pci0_scope = aml_scope("PCI0");
 
     /* Zero => PIC mode, One => APIC Mode */
-    aml_append(table, aml_name_decl("PICF", aml_int(0)));
+    aml_append(table, aml_name_decl("PICM", aml_int(0)));
     method = aml_method("_PIC", 1, AML_NOTSERIALIZED);
     {
-        aml_append(method, aml_store(aml_arg(0), aml_name("PICF")));
+        aml_append(method, aml_store(aml_arg(0), aml_name("PICM")));
     }
     aml_append(table, method);
 
     aml_append(pci0_scope,
-        aml_name_decl("PRTP", build_q35_routing_table("LNK")));
+        aml_name_decl("IRQP", build_q35_routing_table(false)));
     aml_append(pci0_scope,
-        aml_name_decl("PRTA", build_q35_routing_table("GSI")));
+        aml_name_decl("IRQA", build_q35_routing_table(true)));
 
     method = aml_method("_PRT", 0, AML_NOTSERIALIZED);
     {
@@ -728,13 +704,11 @@ static void build_q35_pci0_int(Aml *table)
 
         /* PCI IRQ routing table, example from ACPI 2.0a specification,
            section 6.2.8.1 */
-        /* Note: we provide the same info as the PCI routing
-           table of the Bochs BIOS */
-        if_ctx = aml_if(aml_equal(aml_name("PICF"), aml_int(0)));
-        aml_append(if_ctx, aml_return(aml_name("PRTP")));
+        if_ctx = aml_if(aml_equal(aml_name("PICM"), aml_int(0)));
+        aml_append(if_ctx, aml_return(aml_name("IRQP")));
         aml_append(method, if_ctx);
         else_ctx = aml_else();
-        aml_append(else_ctx, aml_return(aml_name("PRTA")));
+        aml_append(else_ctx, aml_return(aml_name("IRQA")));
         aml_append(method, else_ctx);
     }
     aml_append(pci0_scope, method);
@@ -751,15 +725,6 @@ static void build_q35_pci0_int(Aml *table)
     aml_append(sb_scope, build_link_dev("LNKF", 5, aml_name("PRQF")));
     aml_append(sb_scope, build_link_dev("LNKG", 6, aml_name("PRQG")));
     aml_append(sb_scope, build_link_dev("LNKH", 7, aml_name("PRQH")));
-
-    aml_append(sb_scope, build_gsi_link_dev("GSIA", 0x10, 0x10));
-    aml_append(sb_scope, build_gsi_link_dev("GSIB", 0x11, 0x11));
-    aml_append(sb_scope, build_gsi_link_dev("GSIC", 0x12, 0x12));
-    aml_append(sb_scope, build_gsi_link_dev("GSID", 0x13, 0x13));
-    aml_append(sb_scope, build_gsi_link_dev("GSIE", 0x14, 0x14));
-    aml_append(sb_scope, build_gsi_link_dev("GSIF", 0x15, 0x15));
-    aml_append(sb_scope, build_gsi_link_dev("GSIG", 0x16, 0x16));
-    aml_append(sb_scope, build_gsi_link_dev("GSIH", 0x17, 0x17));
 
     aml_append(table, sb_scope);
 }
@@ -925,17 +890,14 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
         aml_append(dsdt, sb_scope);
     }
 
-    scope =  aml_scope("_GPE");
-    {
-        aml_append(scope, aml_name_decl("_HID", aml_string("ACPI0006")));
-        if (machine->nvdimms_state->is_enabled) {
-            method = aml_method("_E04", 0, AML_NOTSERIALIZED);
-            aml_append(method, aml_notify(aml_name("\\_SB.NVDR"),
-                                          aml_int(0x80)));
-            aml_append(scope, method);
-        }
+    if (machine->nvdimms_state->is_enabled) {
+        scope = aml_scope("_GPE");
+        method = aml_method("_E04", 0, AML_NOTSERIALIZED);
+        aml_append(method, aml_notify(aml_name("\\_SB.NVDR"),
+                                      aml_int(0x80)));
+        aml_append(scope, method);
+        aml_append(dsdt, scope);
     }
-    aml_append(dsdt, scope);
 
     if (has_cpu_hotplug) {
         CPUHotplugFeatures opts = {
@@ -1104,12 +1066,10 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
 #endif
     aml_append(scope, aml_name_decl("_CRS", crs));
 
-    /* reserve GPE0 block resources */
-    dev = aml_device("GPE0");
-    aml_append(dev, aml_name_decl("_HID", aml_string("PNP0A06")));
-    aml_append(dev, aml_name_decl("_UID", aml_int(3)));
-    /* device present, functioning, decoding, not shown in UI */
-    aml_append(dev, aml_name_decl("_STA", aml_int(0xB)));
+    /* reserve GPE0 block resources via motherboard resource device */
+    dev = aml_device("MBRS");
+    aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0C02")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(2)));
     crs = aml_resource_template();
     aml_append(crs,
         aml_io(

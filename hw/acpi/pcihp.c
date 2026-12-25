@@ -29,6 +29,7 @@
 #include "hw/acpi/aml-build.h"
 #include "hw/acpi/acpi_aml_interface.h"
 #include "hw/pci-host/i440fx.h"
+#include "hw/southbridge/ich9.h"
 #include "hw/pci/pci.h"
 #include "hw/pci/pci_bridge.h"
 #include "hw/pci/pci_host.h"
@@ -905,7 +906,11 @@ void build_append_pci_bus_devices(Aml *parent_scope, PCIBus *bus)
         }
 
         /* start to compose PCI device descriptor */
-        dev = aml_device("S%.02X", devfn);
+        if (object_dynamic_cast(OBJECT(pdev), TYPE_ICH9_LPC_DEVICE)) {
+            dev = aml_device("LPCB");
+        } else {
+            dev = aml_device("S%.02X", devfn);
+        }
         aml_append(dev, aml_name_decl("_ADR", aml_int(adr)));
 
         call_dev_aml_func(DEVICE(bus->devices[devfn]), dev);

@@ -656,17 +656,17 @@ static void smbios_build_type_3_table(void)
     SMBIOS_BUILD_TABLE_PRE(3, T3_BASE, true); /* required */
 
     SMBIOS_TABLE_SET_STR(3, manufacturer_str, type3.manufacturer);
-    t->type = 0x01; /* Other */
+    t->type = 0x03; /* Desktop */
     SMBIOS_TABLE_SET_STR(3, version_str, type3.version);
     SMBIOS_TABLE_SET_STR(3, serial_number_str, type3.serial);
     SMBIOS_TABLE_SET_STR(3, asset_tag_number_str, type3.asset);
     t->boot_up_state = 0x03; /* Safe */
     t->power_supply_state = 0x03; /* Safe */
     t->thermal_state = 0x03; /* Safe */
-    t->security_status = 0x02; /* Unknown */
+    t->security_status = 0x03; /* None */
     t->oem_defined = cpu_to_le32(0);
     t->height = 0;
-    t->number_of_power_cords = 0;
+    t->number_of_power_cords = 1;
     t->contained_element_count = 0;
     t->contained_element_record_length = 0;
     SMBIOS_TABLE_SET_STR(3, sku_number_str, type3.sku);
@@ -1357,8 +1357,8 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
 
     val = qemu_opt_get(opts, "file");
     if (val) {
-        struct smbios_structure_header *header;
-        size_t size;
+        g_autofree uint8_t *buf = NULL;
+        size_t size, off = 0;
 
         if (!qemu_opts_validate(opts, qemu_smbios_file_opts, errp)) {
             return;
@@ -1370,45 +1370,93 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
             return;
         }
 
-        /*
-         * NOTE: standard double '\0' terminator expected, per smbios spec.
-         * (except in legacy mode, where the second '\0' is implicit and
-         *  will be inserted by the BIOS).
-         */
-        usr_blobs = g_realloc(usr_blobs, usr_blobs_len + size);
-        header = (struct smbios_structure_header *)(usr_blobs +
-                                                    usr_blobs_len);
-
-        if (load_image_size(val, (uint8_t *)header, size) != size) {
+        buf = g_malloc(size);
+        if (load_image_size(val, buf, size) != size) {
             error_setg(errp, "Failed to load SMBIOS file %s", val);
             return;
         }
 
-        if (header->type <= SMBIOS_MAX_TYPE) {
-            if (test_bit(header->type, smbios_have_fields_bitmap)) {
-                error_setg(errp,
-                           "can't load type %d struct, fields already specified!",
-                           header->type);
+        /*
+         * Walk all SMBIOS structures in the binary file so multi-table dumps
+         * (e.g. /sys/firmware/dmi/tables/DMI) register every included type in
+         * smbios_have_binfile_bitmap and avoid duplicate QEMU-generated tables.
+         *
+         * NOTE: standard double '\0' terminator expected per smbios spec
+         * (except single-table legacy mode where the second '\0' is implicit).
+         */
+        while (off < size) {
+            const struct smbios_structure_header *header;
+            size_t str_pos, struct_len;
+
+            if (size - off < sizeof(*header)) {
+                error_setg(errp, "Truncated SMBIOS header in file %s at offset %zu",
+                           val, off);
                 return;
             }
-            set_bit(header->type, smbios_have_binfile_bitmap);
-        }
+            header = (const struct smbios_structure_header *)(buf + off);
+            if (header->length < sizeof(*header) || header->length > size - off) {
+                error_setg(errp,
+                           "Invalid SMBIOS structure length %u in file %s at offset %zu",
+                           header->length, val, off);
+                return;
+            }
 
-        if (header->type == 4) {
-            smbios_type4_count++;
-        }
+            str_pos = off + header->length;
+            while (str_pos + 1 < size &&
+                   !(buf[str_pos] == '\0' && buf[str_pos + 1] == '\0')) {
+                str_pos++;
+            }
+            if (str_pos + 1 < size) {
+                struct_len = (str_pos + 2) - off;
+            } else if (off == 0 && str_pos < size && buf[str_pos] == '\0') {
+                /* Legacy single-table blob with implicit second '\0' */
+                struct_len = size;
+            } else {
+                error_setg(errp,
+                           "Unterminated SMBIOS structure (type %u) in file %s at offset %zu",
+                           header->type, val, off);
+                return;
+            }
 
-        /*
-         * preserve blob size for legacy mode so it could build its
-         * blobs flavor from 'usr_blobs'
-         */
-        smbios_add_usr_blob_size(size);
+            /*
+             * Stop at Type 127 (End-of-Table): strip it and ignore any trailing
+             * padding (common in SMBIOS 3.0 max-size DMI dumps) so QEMU appends
+             * any missing fallback tables before emitting a single Type 127.
+             */
+            if (header->type == 127) {
+                break;
+            }
 
-        usr_blobs_len += size;
-        if (size > usr_table_max) {
-            usr_table_max = size;
+            if (header->type <= SMBIOS_MAX_TYPE) {
+                if (test_bit(header->type, smbios_have_fields_bitmap)) {
+                    error_setg(errp,
+                               "can't load type %d struct, fields already specified!",
+                               header->type);
+                    return;
+                }
+                set_bit(header->type, smbios_have_binfile_bitmap);
+            }
+
+            if (header->type == 4) {
+                smbios_type4_count++;
+            }
+
+            usr_blobs = g_realloc(usr_blobs, usr_blobs_len + struct_len);
+            memcpy(usr_blobs + usr_blobs_len, buf + off, struct_len);
+
+            /*
+             * preserve blob size for legacy mode so it could build its
+             * blobs flavor from 'usr_blobs'
+             */
+            smbios_add_usr_blob_size(struct_len);
+
+            usr_blobs_len += struct_len;
+            if (struct_len > usr_table_max) {
+                usr_table_max = struct_len;
+            }
+            usr_table_cnt++;
+            off += struct_len;
         }
-        usr_table_cnt++;
 
         return;
     }

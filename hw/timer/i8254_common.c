@@ -24,6 +24,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/acpi/acpi_aml_interface.h"
 #include "hw/isa/isa.h"
 #include "qemu/module.h"
 #include "qemu/timer.h"
@@ -240,12 +241,33 @@ static const Property pit_common_properties[] = {
     DEFINE_PROP_UINT32("iobase", PITCommonState, iobase,  -1),
 };
 
+static void pit_build_aml(AcpiDevAmlIf *adev, Aml *scope)
+{
+    PITCommonState *s = PIT_COMMON(adev);
+    Aml *dev;
+    Aml *crs;
+
+    crs = aml_resource_template();
+    aml_append(crs, aml_io(AML_DECODE16, s->iobase, s->iobase, 0x01, 0x04));
+    aml_append(crs, aml_io(AML_DECODE16, s->iobase + 0x10, s->iobase + 0x10,
+                           0x01, 0x04));
+    aml_append(crs, aml_irq_no_flags(0));
+
+    dev = aml_device("TIMR");
+    aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0100")));
+    aml_append(dev, aml_name_decl("_CRS", crs));
+
+    aml_append(scope, dev);
+}
+
 static void pit_common_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    AcpiDevAmlIfClass *adevc = ACPI_DEV_AML_IF_CLASS(klass);
 
     dc->realize = pit_common_realize;
     dc->vmsd = &vmstate_pit_common;
+    adevc->build_dev_aml = pit_build_aml;
     /*
      * Reason: unlike ordinary ISA devices, the PIT may need to be
      * wired to the HPET, and because of that, some wiring is always
@@ -262,6 +284,10 @@ static const TypeInfo pit_common_type = {
     .class_size    = sizeof(PITCommonClass),
     .class_init    = pit_common_class_init,
     .abstract      = true,
+    .interfaces = (const InterfaceInfo[]) {
+        { TYPE_ACPI_DEV_AML_IF },
+        { },
+    },
 };
 
 static void register_devices(void)

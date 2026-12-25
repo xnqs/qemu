@@ -2486,9 +2486,9 @@ void build_fadt(GArray *tbl, BIOSLinker *linker, const AcpiFadtData *f,
     }
 
     /* ACPI1.0: INT_MODEL, ACPI2.0+: Reserved */
-    build_append_int_noprefix(tbl, f->int_model /* Multiple APIC */, 1);
+    build_append_int_noprefix(tbl, f->int_model, 1);
     /* Preferred_PM_Profile */
-    build_append_int_noprefix(tbl, 0 /* Unspecified */, 1);
+    build_append_int_noprefix(tbl, f->pm_profile, 1);
     build_append_int_noprefix(tbl, f->sci_int, 2); /* SCI_INT */
     build_append_int_noprefix(tbl, f->smi_cmd, 4); /* SMI_CMD */
     build_append_int_noprefix(tbl, f->acpi_enable_cmd, 1); /* ACPI_ENABLE */
@@ -2517,8 +2517,8 @@ void build_fadt(GArray *tbl, BIOSLinker *linker, const AcpiFadtData *f,
     build_append_int_noprefix(tbl, 0, 1); /* CST_CNT */
     build_append_int_noprefix(tbl, f->plvl2_lat, 2); /* P_LVL2_LAT */
     build_append_int_noprefix(tbl, f->plvl3_lat, 2); /* P_LVL3_LAT */
-    build_append_int_noprefix(tbl, 0, 2); /* FLUSH_SIZE */
-    build_append_int_noprefix(tbl, 0, 2); /* FLUSH_STRIDE */
+    build_append_int_noprefix(tbl, f->flush_size, 2); /* FLUSH_SIZE */
+    build_append_int_noprefix(tbl, f->flush_stride, 2); /* FLUSH_STRIDE */
     build_append_int_noprefix(tbl, 0, 1); /* DUTY_OFFSET */
     build_append_int_noprefix(tbl, 0, 1); /* DUTY_WIDTH */
     build_append_int_noprefix(tbl, 0, 1); /* DAY_ALRM */
@@ -2585,7 +2585,7 @@ void build_fadt(GArray *tbl, BIOSLinker *linker, const AcpiFadtData *f,
     }
 
     /* Hypervisor Vendor Identity */
-    build_append_padded_str(tbl, "QEMU", 8, '\0');
+    build_append_int_noprefix(tbl, 0, 8);
 
     /* TODO: extra fields need to be added to support revisions above rev6 */
     assert(f->rev == 6);

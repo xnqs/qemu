@@ -71,11 +71,14 @@ typedef struct AcpiFadtData {
     uint32_t smi_cmd;          /* SMI_CMD */
     uint16_t sci_int;          /* SCI_INT */
     uint8_t  int_model;        /* INT_MODEL */
+    uint8_t  pm_profile;       /* Preferred_PM_Profile */
     uint8_t  acpi_enable_cmd;  /* ACPI_ENABLE */
     uint8_t  acpi_disable_cmd; /* ACPI_DISABLE */
     uint8_t  rtc_century;      /* CENTURY */
     uint16_t plvl2_lat;        /* P_LVL2_LAT */
     uint16_t plvl3_lat;        /* P_LVL3_LAT */
+    uint16_t flush_size;       /* FLUSH_SIZE */
+    uint16_t flush_stride;     /* FLUSH_STRIDE */
     uint16_t arm_boot_arch;    /* ARM_BOOT_ARCH */
     uint16_t iapc_boot_arch;   /* IAPC_BOOT_ARCH */
     uint8_t minor_ver;         /* FADT Minor Version */
